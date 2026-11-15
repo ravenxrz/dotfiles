@@ -48,3 +48,26 @@ there="$HOME/.shell.here"
 there() {
     cd "$(readlink "${there}")"
 }
+
+# Report an interactive TraeX TUI to the Herdr pane that owns this shell.
+# The plugin's lifecycle hooks handle turn-level state; this wrapper makes a
+# new pane recognizable before TraeX emits its first hook and releases the
+# pane after the TUI exits.
+traex() {
+    if [ "${HERDR_ENV:-}" = "1" ] && [ -n "${HERDR_PANE_ID:-}" ] && [ -t 0 ] && [ -t 1 ]; then
+        local herdr_bin="${HERDR_BIN_PATH:-herdr}"
+        local seq
+        seq="$(python3 -c 'import time; print(time.time_ns())' 2>/dev/null || date +%s)"
+        "$herdr_bin" pane report-agent "$HERDR_PANE_ID" \
+            --source traex:shell --agent traex --state idle --seq "$seq" \
+            >/dev/null 2>&1
+        command traex "$@"
+        local traex_status=$?
+        seq="$(python3 -c 'import time; print(time.time_ns())' 2>/dev/null || date +%s)"
+        "$herdr_bin" pane release-agent "$HERDR_PANE_ID" \
+            --source traex:shell --agent traex --seq "$seq" \
+            >/dev/null 2>&1
+        return "$traex_status"
+    fi
+    command traex "$@"
+}
