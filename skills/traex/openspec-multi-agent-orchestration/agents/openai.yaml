@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenSpec Multi-Agent Orchestration"
+  short_description: "Run OpenSpec changes with L1/L2/Worker/Reviewer agents"
+  default_prompt: "Use $openspec-multi-agent-orchestration to run this OpenSpec change through L1/L2/Worker/Reviewer batches."

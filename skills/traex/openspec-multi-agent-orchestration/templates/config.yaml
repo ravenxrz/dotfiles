@@ -1,0 +1,105 @@
+version: 1
+change: <openspec-change-name>
+state_dir: .orchestration
+
+openspec:
+  # Main workspace is the single source of truth.
+  main_root: /absolute/path/to/main-workspace
+  # Optional: use a wrapper when the repo has a main-root OpenSpec helper.
+  command: tools/openspec-main.sh
+  validate_args: ["validate", "{change}", "--strict"]
+  tasks_file: /absolute/path/to/main-workspace/openspec/changes/{change}/tasks.md
+  worktree_policy:
+    no_local_openspec: true
+    # Worktree AGENTS.md must be a symlink resolving exactly to
+    # <main_root>/AGENTS.md; agents read the main copy only.
+    agents_md_symlink_to_main: true
+  merge_policy:
+    strategy: "ours"
+    verify_openspec_unchanged: true
+
+harness:
+  kind: herdr-traex
+  traex_bin: traex
+  herdr_bin: herdr
+  sandbox:
+    worker: workspace-write
+    reviewer: read-only
+  exec:
+    common_args: ["--json"]
+    # Only reviewer/verifier use isolation flags; L1/L2/Worker keep memory.
+    reviewer_args: ["--disable", "memories", "--ephemeral"]
+    non_reviewer_args: []
+  herdr:
+    tab_create:
+      args: ["tab", "create", "--workspace", "{workspace}", "--cwd", "{cwd}", "--label", "{label}", "--no-focus"]
+    pane_split:
+      args: ["pane", "split", "--pane", "{source_pane}", "--cwd", "{cwd}", "--no-focus", "--direction", "down"]
+    pane_run:
+      args: ["pane", "run", "{pane}", "{runner}", "{cwd}", "{prompt}", "{output}", "{sandbox}"]
+    pane_close:
+      args: ["pane", "close", "{pane}"]
+
+repositories:
+  task2:
+    path: /absolute/path/to/repo
+    branch: <branch>
+    allowed_paths:
+      - src/
+      - test/
+    forbidden_paths:
+      - .gitignore
+      - vendor/
+      - third_party/
+  task3:
+    worktree: /absolute/path/to/worktree
+    branch: <branch>
+    allowed_paths:
+      - src/
+      - proto/
+      - cmake/
+      - test/
+      - tools/
+      - docs/
+    forbidden_paths:
+      - openspec/
+      - AGENTS.md
+      - third_party/
+
+batches:
+  - batch_id: b1
+    tasks: ["2.1", "2.2"]
+    repository: task2
+  - batch_id: b2
+    tasks: ["3.1", "3.2", "3.3"]
+    repository: task3
+
+review:
+  default_lenses: ["C", "S"]
+  high_risk_lenses: ["C", "S", "P"]
+  max_rounds: 5
+
+worker:
+  soft_turn_limit: 20
+  soft_compaction_limit: 5
+  hard_turn_limit: 30
+  hard_compaction_limit: 7
+  max_generations: 5
+
+required_tests:
+  task2:
+    - command: "cargo check -p pageserver"
+      env: {}
+      timeout_s: 600
+  task3:
+    - command: "cmake --build build -j $(nproc)"
+      env: {}
+      timeout_s: 1800
+    - command: "ctest -R '^wal_transfer_test$' --output-on-failure"
+      env:
+        MY_HOST_IPV6: "fdbd:dc01:a:581::38"
+      timeout_s: 900
+
+gates:
+  # agent_reviewer | human | preauthorized
+  default: agent_reviewer

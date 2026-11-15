@@ -1,0 +1,27 @@
+{
+  "change": "<openspec-change-name>",
+  "state_dir": ".orchestration",
+  "batches": [
+    {
+      "batch_id": "b1",
+      "tasks": ["2.1", "2.2"],
+      "repository": {
+        "path": "/absolute/path/to/repo",
+        "branch": "<branch>",
+        "allowed_paths": ["src/", "test/"],
+        "forbidden_paths": [".gitignore", "vendor/", "third_party/"]
+      },
+      "required_tests": [
+        {
+          "command": "cargo check -p pageserver",
+          "env": {},
+          "timeout_s": 600
+        }
+      ]
+    }
+  ],
+  "parallel": {
+    "allowed": false,
+    "independence_evidence": []
+  }
+}
