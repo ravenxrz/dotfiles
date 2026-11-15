@@ -37,6 +37,8 @@ require("config.options")
 require("commands")
 require("config.keymaps")
 require("config.autocmds")
+require("features.search.target").setup()
+require("features.search.grug_far_persist").setup()
 require("features.remote_dev_sync").setup({})
 require("features.codecompanion_status").setup({})
 require("lazy").setup("plugins", {

@@ -110,6 +110,7 @@ local opts = {
   smartindent = true,                                                                               -- make indenting smarter again
   splitbelow = true,                                                                                -- force all horizontal splits to go below current window
   splitright = true,                                                                                -- force all vertical splits to go to the right of current window
+  switchbuf = "useopen,uselast",                                                                    -- reuse an existing window for quickfix/LSP jumps instead of creating duplicates
   swapfile = false,                                                                                 -- creates a swapfile
   termguicolors = true,                                                                             -- set term gui colors (most terminals support this)
   timeoutlen = 500,                                                                                 -- time to wait for a mapped sequence to complete (in milliseconds)

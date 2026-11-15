@@ -1,6 +1,44 @@
 local M = {}
 
-M.current_search_mode = "Project"
+local DEFAULT_SEARCH_MODE = "Default"
+local valid_search_modes = {
+  Default = true,
+  Project = true,
+  All = true,
+}
+
+-- Persist the search mode in Neovim's state directory so switching between
+-- Default/Project/All survives restarts. Read/write failures are non-fatal:
+-- the mode simply stays in memory for the current session.
+local function search_mode_state_path()
+  local ok, state_dir = pcall(vim.fn.stdpath, "state")
+  if not ok or state_dir == "" then
+    state_dir = vim.fn.stdpath("data")
+  end
+  return state_dir .. "/telescope_search_mode"
+end
+
+local function read_persisted_search_mode()
+  local ok, lines = pcall(vim.fn.readfile, search_mode_state_path())
+  if not ok or type(lines) ~= "table" or not lines[1] then
+    return nil
+  end
+
+  local mode = vim.trim(lines[1])
+  if valid_search_modes[mode] then
+    return mode
+  end
+
+  return nil
+end
+
+local function persist_search_mode(mode)
+  local path = search_mode_state_path()
+  pcall(vim.fn.mkdir, vim.fn.fnamemodify(path, ":h"), "p")
+  pcall(vim.fn.writefile, { mode }, path)
+end
+
+M.current_search_mode = read_persisted_search_mode() or DEFAULT_SEARCH_MODE
 
 local search_root_cache = {}
 local custom_search_root = nil
@@ -166,7 +204,6 @@ function M.find_files()
     cwd = root,
     hidden = true,
     find_command = get_find_files_command(root),
-    sorting_strategy = "ascending",
     prompt_title = string.format(
       "Find Files | mode=%s | root=%s",
       M.current_search_mode,
@@ -188,7 +225,6 @@ function M.grep_current_word()
     search_dirs = { root },
     default_text = require("telescope-live-grep-args.helpers").quote(text),
     additional_args = get_grep_additional_args(root, true),
-    sorting_strategy = "ascending",
     prompt_title = string.format(
       "Grep Word | mode=%s | root=%s",
       M.current_search_mode,
@@ -210,7 +246,6 @@ function M.grep_visual_selection()
     search_dirs = { root },
     default_text = require("telescope-live-grep-args.helpers").quote(text),
     additional_args = get_grep_additional_args(root, true),
-    sorting_strategy = "ascending",
     prompt_title = string.format(
       "Grep Selection | mode=%s | root=%s",
       M.current_search_mode,
@@ -226,7 +261,6 @@ function M.live_grep()
   builtin.live_grep({
     cwd = root,
     additional_args = get_grep_additional_args(root),
-    sorting_strategy = "ascending",
     prompt_title = string.format(
       "Live Grep | mode=%s | root=%s",
       M.current_search_mode,
@@ -276,18 +310,28 @@ function M.edit_ripignore()
 end
 
 function M.set_search_mode(mode)
+  if not valid_search_modes[mode] then
+    vim.notify("Unknown Telescope search mode: " .. tostring(mode), vim.log.levels.ERROR, { title = "Telescope" })
+    return
+  end
+
   M.current_search_mode = mode
+  persist_search_mode(mode)
   vim.notify("Telescope search mode set to: " .. mode, vim.log.levels.INFO, { title = "Telescope" })
 end
 
 -- grug-far 持久实例：整个 nvim session 复用同一个命名 buffer，退出面板时用
 -- hide（关窗但不删 buffer）而不是 close，这样 search/replacement/Files Filter/
 -- flags/paths 等所有输入在下次打开时原样保留，不用重填。
-local GRUG_FAR_INSTANCE = "persistent"
-local GRUG_FAR_WINDOW_COMMAND = "topleft split"
+-- 跨进程持久化由 features/search/grug_far_persist.lua 负责。
+local GRUG_FAR_INSTANCE = require("features.search.grug_far_persist").instance_name
+-- 搜索面板固定在底部，代码窗口留在上方；topleft split 会让搜索 UI 长期占据
+-- 屏幕顶部，视觉上很突兀。
+local GRUG_FAR_WINDOW_COMMAND = "botright split"
+local GRUG_FAR_HEIGHT_RATIO = 0.45
 
 local function resize_grug_far_window()
-  local height = math.max(1, math.floor(vim.o.lines * 2 / 3))
+  local height = math.max(1, math.floor(vim.o.lines * GRUG_FAR_HEIGHT_RATIO))
   vim.api.nvim_win_set_height(0, height)
 end
 
@@ -301,6 +345,10 @@ function M.open_grug_far(opts)
   local update = opts.update
 
   local grug = require("grug-far")
+  local target = require("features.search.target")
+  local persist = require("features.search.grug_far_persist")
+  target.install_grug_far_override()
+  persist.setup()
 
   if grug.has_instance(GRUG_FAR_INSTANCE) then
     local inst = grug.get_instance(GRUG_FAR_INSTANCE)
@@ -312,6 +360,15 @@ function M.open_grug_far(opts)
     return inst
   end
 
+  -- grug-far records the current window as `prevWin` when it creates the panel.
+  -- If we are in NvimTree or a terminal float, focus the real editor first so
+  -- result jumps never target that special window.
+  target.ensure_editor_focus()
+
+  -- Restore the last live inputs (search/replacement/Files Filter/flags/paths)
+  -- from the previous Neovim session. Explicit prefills, such as the current
+  -- word from <leader>fw, still take precedence.
+  prefills = persist.merge_prefills(prefills)
   prefills.filesFilter = M.get_files_filter(prefills.filesFilter)
   local inst = grug.open({
     instanceName = GRUG_FAR_INSTANCE,
@@ -347,10 +404,15 @@ function M.open_grug_far_with_visual_selection()
 end
 
 function M.open_search_menu()
+  local function mode_option(name, desc)
+    local suffix = M.current_search_mode == name and "  [current]" or ""
+    return string.format("%s(%s)%s", name, desc, suffix)
+  end
+
   local options = {
-    "Default(使用全局+Git的忽略规则)",
-    "Project(项目目录下的ripignore)",
-    "All(不忽略)",
+    mode_option("Default", "使用全局+Git的忽略规则"),
+    mode_option("Project", "项目目录下的ripignore"),
+    mode_option("All", "不忽略"),
     "Set Search Root",
     "Edit .ripignore",
   }

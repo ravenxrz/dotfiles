@@ -79,7 +79,12 @@ keymap("n", "<leader>r", function()
 end, opts)
 keymap("n", "<leader>D", "<cmd>Telescope diagnostics<cr>", opts)
 keymap("n", "<leader>f<cr>", "<cmd>Telescope resume<cr>", opts)
-keymap("n", "<leader>fb", "<cmd>Telescope buffers theme=ivy<cr>", opts)
+keymap("n", "<leader>fb", function()
+  require("telescope.builtin").buffers(require("telescope.themes").get_ivy({
+    sorting_strategy = "descending",
+    layout_config = { prompt_position = "bottom" },
+  }))
+end, vim.tbl_extend("force", opts, { desc = "Buffers (bottom pane)" }))
 keymap("n", "<leader>ff", function()
   require("features.search.toggle").find_files()
 end, { desc = "Find files" })

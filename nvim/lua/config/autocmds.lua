@@ -211,7 +211,9 @@ vim.api.nvim_create_autocmd("FileType", {
       -- built-in close action, which nvim_buf_delete's the buffer and drops every
       -- input. Hiding keeps the persistent instance valid so search/replacement/
       -- Files Filter/flags/paths are all preserved for the rest of the session.
-      -- (A real destroy/reset is remapped to <localleader>Q in plugins.lua.)
+      -- (A real destroy/reset is remapped to <localleader>Q in plugins.lua.
+      --  Note: persisted inputs in stdpath("state")/grug_far_inputs.json are
+      --  restored on the next open; clear that file for a full reset.)
       vim.keymap.set("n", "<localleader>q", function()
         require("grug-far").hide_instance(buf)
       end, o)

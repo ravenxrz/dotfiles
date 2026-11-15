@@ -262,15 +262,23 @@ return {
       local telescope = require("telescope")
       telescope.setup({
         defaults = {
-          sorting_strategy = "ascending", -- display results top->bottom
+          -- fzf-like layout: best match sits next to the prompt at the bottom.
+          sorting_strategy = "descending",
           layout_config = {
             horizontal = {
-              prompt_position = "top",
+              prompt_position = "bottom",
             },
             vertical = {
-              prompt_position = "top",
+              prompt_position = "bottom",
             },
           },
+
+          -- Always open the selected result in a stable editor window instead of
+          -- whatever window happened to be focused when the picker started
+          -- (NvimTree, a terminal float, the grug-far panel, a resumed picker...).
+          get_selection_window = function(picker, entry)
+            return require("features.search.target").get_selection_window(picker, entry)
+          end,
 
           path_display = function(_, path)
             local tail = vim.fs.basename(path)
@@ -415,7 +423,8 @@ return {
     -- cmd = { "GrugFar" },
     config = function()
       require("grug-far").setup({
-        -- windowCreationCommand = 'topleft split',
+        -- windowCreationCommand is set in features/search/toggle.lua so the
+        -- persistent instance is recreated consistently as a bottom panel.
         -- 不读取全局 ~/.ripgreprc（其中用 glob 排除了 third_party 等目录，
         -- 会导致 grug-far 永远搜不到这些内容）。要过滤的目录改为在
         -- search_toggle.lua 的默认 Files Filter 里显式声明，方便按需删改。
@@ -427,8 +436,16 @@ return {
             extraArgs = "--no-config --no-ignore-vcs",
           },
         },
+        -- Jump back to the window that was active before grug-far opened.
+        -- `below` looks for a window with the same top-left column, so it misses
+        -- the code window whenever NvimTree (or another left sidebar) shifts it
+        -- to the right -- grug-far then creates a brand-new split on every jump.
+        -- Disable scratch buffers so the target window always shows the real
+        -- file buffer instead of a throw-away nofile buffer that gets recreated
+        -- for each result.
         openTargetWindow = {
-          preferredLocation = "below",
+          preferredLocation = "prev",
+          useScratchBuffer = false,
         },
         keymaps = {
           replace = { n = "<localleader>r" },
@@ -456,6 +473,13 @@ return {
         -- ... options, see Configuration section below ...
         -- ... there are no required options atm...
       })
+
+      -- Route grug-far's open/goto actions through the stable editor window
+      -- tracked by features.search.target.
+      require("features.search.target").install_grug_far_override()
+
+      -- Persist the live search/replace inputs across Neovim restarts.
+      require("features.search.grug_far_persist").setup()
 
       -- 每次搜索完成自动写 history，并把 history 限制在 max_items 条
       require("features.search.grug_far_history").setup({ max_items = 30 })
